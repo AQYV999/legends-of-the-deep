@@ -1,0 +1,8 @@
+{
+  "name": "Legends of the Deep",
+  "description": "A stylized 3D pirate adventure and open ocean exploration game featuring sailing, treasure hunting, sword and naval combat, mysterious islands, and sea monsters.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Cinzel', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    background-color: #081521;
+    color: #f3e7cf;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-text-shadow {
+  text-shadow: 0 2px 6px rgba(4, 10, 18, 0.9), 0 1px 2px rgba(4, 10, 18, 0.95);
+}
+
+.parchment-panel {
+  background-color: rgba(26, 20, 15, 0.94);
+  border: 1px solid rgba(196, 155, 86, 0.42);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(244, 212, 146, 0.16);
+}
+
+.brass-frame {
+  background-color: rgba(14, 22, 30, 0.86);
+  border: 1px solid rgba(206, 166, 94, 0.42);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(248, 222, 160, 0.14);
+}
