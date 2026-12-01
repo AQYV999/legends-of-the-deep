@@ -19,6 +19,15 @@
     background-color: #081521;
     color: #f3e7cf;
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #ffd86b;
+    outline-offset: 2px;
+  }
 }
 
 .font-display {
@@ -35,13 +44,74 @@
 }
 
 .parchment-panel {
-  background-color: rgba(26, 20, 15, 0.94);
-  border: 1px solid rgba(196, 155, 86, 0.42);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(244, 212, 146, 0.16);
+  background: linear-gradient(168deg, rgba(31, 23, 16, 0.96) 0%, rgba(19, 14, 10, 0.97) 100%);
+  border: 1px solid rgba(212, 168, 92, 0.52);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(250, 224, 158, 0.2),
+    inset 0 0 0 1px rgba(102, 71, 32, 0.35);
 }
 
 .brass-frame {
-  background-color: rgba(14, 22, 30, 0.86);
-  border: 1px solid rgba(206, 166, 94, 0.42);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(248, 222, 160, 0.14);
+  background: linear-gradient(175deg, rgba(16, 26, 36, 0.88) 0%, rgba(10, 17, 25, 0.9) 100%);
+  border: 1px solid rgba(214, 172, 98, 0.45);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(250, 224, 160, 0.16),
+    inset 0 -1px 0 rgba(8, 12, 18, 0.6);
+}
+
+.hud-high-contrast .brass-frame {
+  background: linear-gradient(175deg, rgba(6, 11, 17, 0.97) 0%, rgba(4, 8, 13, 0.98) 100%);
+  border: 1.5px solid rgba(255, 220, 130, 0.85);
+}
+
+.hud-high-contrast .hud-text-shadow {
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 1), 0 0 3px rgba(0, 0, 0, 1);
+}
+
+.gold-cta {
+  background: linear-gradient(180deg, #e5ad43 0%, #c48526 55%, #a76c1b 100%);
+  border: 1px solid #fae096;
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 245, 204, 0.55);
+}
+
+.gold-cta:hover {
+  background: linear-gradient(180deg, #f0bd55 0%, #d49430 55%, #b57720 100%);
+}
+
+@keyframes hudToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes damageFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+  100% {
+    opacity: 0.95;
+    transform: translateY(-6px) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: hudToastIn 200ms ease-out both;
+}
+
+.animate-damage-pop {
+  animation: damageFloat 450ms ease-out both;
 }

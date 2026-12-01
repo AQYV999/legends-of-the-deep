@@ -7,6 +7,7 @@ export interface ProceduralTextureSet {
   stoneBump: THREE.CanvasTexture;
   sandAlbedo: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
+  slashArc: THREE.CanvasTexture;
   sailTextures: Record<string, THREE.CanvasTexture>;
   dispose: () => void;
 }
@@ -156,6 +157,28 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createSlashArcTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.save();
+  ctx.translate(64, 64);
+  const grad = ctx.createRadialGradient(0, 0, 26, 0, 0, 62);
+  grad.addColorStop(0, 'rgba(255, 240, 190, 0)');
+  grad.addColorStop(0.55, 'rgba(255, 244, 210, 0.78)');
+  grad.addColorStop(0.85, 'rgba(255, 210, 110, 0.92)');
+  grad.addColorStop(1, 'rgba(255, 210, 110, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 60, -Math.PI * 0.72, Math.PI * 0.12);
+  ctx.arc(0, 0, 32, Math.PI * 0.12, -Math.PI * 0.72, true);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createSailTexture(
   baseColor: string,
   stripeColor: string,
@@ -263,6 +286,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   const stone = createStoneTextures(maxAniso);
   const sandAlbedo = createSandTexture(maxAniso);
   const contactShadow = createContactShadowTexture();
+  const slashArc = createSlashArcTexture();
 
   const sailTextures: Record<string, THREE.CanvasTexture> = {
     sails_basic: createSailTexture('#efe5cf', '#b59460', 'compass', maxAniso),
@@ -278,6 +302,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     stoneBump: stone.bump,
     sandAlbedo,
     contactShadow,
+    slashArc,
     sailTextures,
     dispose: () => {
       wood.albedo.dispose();
@@ -286,6 +311,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
       stone.bump.dispose();
       sandAlbedo.dispose();
       contactShadow.dispose();
+      slashArc.dispose();
       Object.values(sailTextures).forEach((t) => t.dispose());
     },
   };

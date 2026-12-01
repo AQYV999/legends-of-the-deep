@@ -1,23 +1,68 @@
 import * as THREE from 'three';
-import { HARBOR_NPCS, ISLANDS, TREASURE_SPOTS } from './constants';
+import { HARBOR_NPCS, ISLAND_SITES, ISLANDS, TREASURE_SPOTS } from './constants';
 import {
+  buildHarborBrazier,
   buildHarborWatchtower,
   buildMarketStall,
   buildPalmTree,
   buildPirateCharacter,
+  buildSandCrab,
+  buildSeabird,
   buildTavern,
   buildTreasureChest,
   type ChestRig,
   type PirateCharacterRig,
+  type SeabirdRig,
 } from './models';
-import { getTerrainHeightAt, getWaveHeight } from './simulation';
+import { getDockHeightAt, getTerrainHeightAt } from './simulation';
+import { buildFrontierRegions, type FrontierWorldHandles } from './frontierWorldBuilder';
+import { buildStoryWorld, type StoryWorldHandles } from './storyWorldBuilder';
+import { buildVeilWorld, type VeilWorldHandles } from './veilWorldBuilder';
 import type { ProceduralTextureSet } from './textures';
-import type { IslandConfig, NpcConfig, TreasureSpotConfig } from './types';
+import type { IslandConfig, IslandSiteConfig, NpcConfig, TreasureSpotConfig } from './types';
 
 export interface NpcEntity {
   config: NpcConfig;
   rig: PirateCharacterRig;
   baseY: number;
+  homeX: number;
+  homeZ: number;
+  patrolRadius: number;
+  patrolPhase: number;
+}
+
+export interface SiteMarkerEntity {
+  config: IslandSiteConfig;
+  group: THREE.Group;
+  glint: THREE.Mesh;
+  discovered: boolean;
+}
+
+export interface SeabirdEntity {
+  rig: SeabirdRig;
+  centerX: number;
+  centerZ: number;
+  orbitRadius: number;
+  altitude: number;
+  speed: number;
+  phase: number;
+  tracksShipwreck?: boolean;
+}
+
+export interface CrabEntity {
+  mesh: THREE.Group;
+  homeX: number;
+  homeZ: number;
+  dirAngle: number;
+  phase: number;
+}
+
+export interface FishEntity {
+  mesh: THREE.Mesh;
+  centerX: number;
+  centerZ: number;
+  phase: number;
+  period: number;
 }
 
 export interface TreasureSpotEntity {
@@ -36,17 +81,57 @@ export interface HazardPool {
   radius: number;
 }
 
+export interface OceanUniforms {
+  uTime: { value: number };
+  uStormFactor: { value: number };
+  uSunDir: { value: THREE.Vector3 };
+  uSunColor: { value: THREE.Color };
+  uSkyColor: { value: THREE.Color };
+  uDeepColor: { value: THREE.Color };
+  uMidColor: { value: THREE.Color };
+  uShallowColor: { value: THREE.Color };
+  uFogColor: { value: THREE.Color };
+  uFogDensity: { value: number };
+  uNightFactor: { value: number };
+  uRippleDetail: { value: number };
+  uBiolumFactor: { value: number };
+  uTideOffset: { value: number };
+}
+
+export interface SkyUniforms {
+  uZenithColor: { value: THREE.Color };
+  uHorizonColor: { value: THREE.Color };
+  uSunDir: { value: THREE.Vector3 };
+  uSunColor: { value: THREE.Color };
+  uSunGlow: { value: number };
+  uNightFactor: { value: number };
+  uStormFactor: { value: number };
+  uTime: { value: number };
+}
+
 export interface WorldHandles {
   oceanMesh: THREE.Mesh;
-  oceanBasePos: Float32Array;
+  oceanUniforms: OceanUniforms;
+  skyMesh: THREE.Mesh;
+  skyUniforms: SkyUniforms;
   cloudsGroup: THREE.Group;
+  cloudMat: THREE.MeshStandardMaterial;
   sunMesh: THREE.Mesh;
   rainMesh: THREE.InstancedMesh;
   rainDrops: { x: number; y: number; z: number; speed: number }[];
   npcs: NpcEntity[];
   treasureSpots: TreasureSpotEntity[];
+  siteMarkers: SiteMarkerEntity[];
+  seabirds: SeabirdEntity[];
+  crabs: CrabEntity[];
+  leapingFish: FishEntity[];
   hazardPools: HazardPool[];
   mistyRunes: THREE.Mesh[];
+  brazierFlames: THREE.Mesh[];
+  waterfallMesh: THREE.Mesh | null;
+  frontier: FrontierWorldHandles;
+  story: StoryWorldHandles;
+  veil: VeilWorldHandles;
   updateOcean: (time: number, stormFactor: number) => void;
 }
 
@@ -62,12 +147,70 @@ function buildIslandTerrain(
 
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
-  const cSand = new THREE.Color(0xdcc28f);
-  const cGrass = new THREE.Color(
-    isl.biome === 'misty' ? 0x264843 : isl.biome === 'fortress' ? 0x4c5d41 : 0x3b7a42,
+  const cSand = new THREE.Color(
+    isl.biome === 'volcanic'
+      ? 0x262324
+      : isl.biome === 'astral'
+        ? 0x2a3a5e
+        : isl.biome === 'frost'
+          ? 0xdcebf5
+          : isl.biome === 'stormglass'
+            ? 0x3b4d63
+            : isl.biome === 'observatory'
+              ? 0x4b5563
+              : isl.biome === 'capital' || isl.biome === 'frontier_port'
+                ? 0xd9cfa8
+                : 0xdcc28f,
   );
-  const cRock = new THREE.Color(isl.biome === 'misty' ? 0x2f3b44 : 0x5c5b57);
-  const cWet = new THREE.Color(0x9a8866);
+  const cGrass = new THREE.Color(
+    isl.biome === 'volcanic'
+      ? 0x382825
+      : isl.biome === 'astral'
+        ? 0x1d4a5c
+        : isl.biome === 'frost'
+          ? 0xeef6fc
+          : isl.biome === 'stormglass'
+            ? 0x254861
+            : isl.biome === 'observatory'
+              ? 0x344657
+              : isl.biome === 'frontier_port'
+                ? 0x3b634b
+                : isl.biome === 'capital'
+                  ? 0x567d46
+                  : isl.biome === 'misty'
+                    ? 0x264843
+                    : isl.biome === 'fortress'
+                      ? 0x4c5d41
+                      : 0x3b7a42,
+  );
+  const cRock = new THREE.Color(
+    isl.biome === 'volcanic'
+      ? 0x1d191c
+      : isl.biome === 'astral'
+        ? 0x232946
+        : isl.biome === 'frost'
+          ? 0x8fb5cf
+          : isl.biome === 'stormglass'
+            ? 0x1d344a
+            : isl.biome === 'observatory'
+              ? 0x2b3340
+              : isl.biome === 'capital'
+                ? 0x8f8c84
+                : isl.biome === 'misty'
+                  ? 0x2f3b44
+                  : 0x5c5b57,
+  );
+  const cWet = new THREE.Color(
+    isl.biome === 'volcanic'
+      ? 0x181617
+      : isl.biome === 'astral'
+        ? 0x193856
+        : isl.biome === 'frost'
+          ? 0x8db2c7
+          : isl.biome === 'stormglass'
+            ? 0x25384a
+            : 0x9a8866,
+  );
   const tmp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -177,16 +320,137 @@ function buildHarborDocks(textures: ProceduralTextureSet): THREE.Group {
   boardGroup.add(pL, pR, board, notice1, notice2);
   g.add(boardGroup);
 
+  // Mooring bollards & glowing dock braziers
+  for (const [bx, bz] of [[9.2, 22.8], [19.5, 25.5], [-1.3, 22.5]]) {
+    const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.85, 8), postMat);
+    bollard.position.set(bx, 2.48, bz);
+    g.add(bollard);
+  }
+
   return g;
+}
+
+/** Build instanced tropical shrubs & coastal rocks across all 4 islands (2 draw calls total) */
+function buildInstancedIslandProps(scene: THREE.Scene): void {
+  const rockGeo = new THREE.DodecahedronGeometry(1.15, 0);
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: 0x676b69,
+    roughness: 0.92,
+    metalness: 0.04,
+  });
+  const bushGeo = new THREE.DodecahedronGeometry(0.95, 1);
+  const bushMat = new THREE.MeshStandardMaterial({
+    color: 0x2d6e3b,
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+
+  const rockTransforms: { x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; color: number }[] = [];
+  const bushTransforms: { x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; color: number }[] = [];
+
+  for (const isl of ISLANDS) {
+    // Deterministic seeded coastal boulders
+    const rockCount = isl.id === 'tortuga' ? 18 : 24;
+    for (let i = 0; i < rockCount; i++) {
+      const a = (i / rockCount) * Math.PI * 2 + isl.x * 0.013;
+      const r = isl.radius * (0.72 + ((i * 37) % 100) / 360);
+      const rx = isl.x + Math.cos(a) * r;
+      const rz = isl.z + Math.sin(a) * r;
+      // Keep harbor bays and quays clear
+      if (isl.id === 'tortuga' && rx > -5 && rx < 24 && rz > 10 && rz < 30) continue;
+      if (isl.id === 'palm_haven' && rx > 403 && rx < 417 && rz > 54 && rz < 82) continue;
+      if (isl.id === 'crownfall' && rx > -492 && rx < -440 && rz > -52 && rz < -20) continue;
+      const h = getTerrainHeightAt(rx, rz).height;
+      if (h < -0.6 || h > 9.5) continue;
+      const sc = 0.8 + ((i * 19) % 14) * 0.14;
+      rockTransforms.push({
+        x: rx,
+        y: h + sc * 0.28,
+        z: rz,
+        sx: sc * 1.25,
+        sy: sc * 0.78,
+        sz: sc * 1.1,
+        ry: i * 1.7,
+        color: isl.biome === 'misty' ? 0x37474f : isl.biome === 'fortress' ? 0x696d6b : 0x7a766d,
+      });
+    }
+
+    // Tropical fern/shrub clusters
+    const bushCount = isl.id === 'tortuga' ? 16 : 26;
+    for (let i = 0; i < bushCount; i++) {
+      const a = (i / bushCount) * Math.PI * 2 + 0.35 + isl.z * 0.01;
+      const r = isl.radius * (0.36 + ((i * 53) % 100) / 210);
+      const bx = isl.x + Math.cos(a) * r;
+      const bz = isl.z + Math.sin(a) * r;
+      if (isl.id === 'tortuga' && Math.hypot(bx, bz) < 20) continue;
+      if (isl.id === 'forgotten_fortress' && Math.hypot(bx - isl.x, bz - isl.z) < 21) continue;
+      const h = getTerrainHeightAt(bx, bz).height;
+      if (h < 1.15 || h > 8.5) continue;
+      const sc = 0.72 + ((i * 13) % 10) * 0.11;
+      bushTransforms.push({
+        x: bx,
+        y: h + sc * 0.32,
+        z: bz,
+        sx: sc * 1.35,
+        sy: sc * 0.72,
+        sz: sc * 1.25,
+        ry: i * 2.1,
+        color: isl.biome === 'misty' ? 0x22544a : isl.biome === 'fortress' ? 0x3b5c37 : i % 2 === 0 ? 0x2f7d3d : 0x3e9449,
+      });
+    }
+  }
+
+  const mat4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const pos = new THREE.Vector3();
+  const scl = new THREE.Vector3();
+  const col = new THREE.Color();
+
+  const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, rockTransforms.length);
+  rockTransforms.forEach((rt, idx) => {
+    pos.set(rt.x, rt.y, rt.z);
+    euler.set(0.15 * (idx % 3), rt.ry, 0.1 * (idx % 2));
+    quat.setFromEuler(euler);
+    scl.set(rt.sx, rt.sy, rt.sz);
+    mat4.compose(pos, quat, scl);
+    rockMesh.setMatrixAt(idx, mat4);
+    rockMesh.setColorAt(idx, col.setHex(rt.color));
+  });
+  rockMesh.instanceMatrix.needsUpdate = true;
+  if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
+  rockMesh.receiveShadow = true;
+  scene.add(rockMesh);
+
+  const bushMesh = new THREE.InstancedMesh(bushGeo, bushMat, bushTransforms.length);
+  bushTransforms.forEach((bt, idx) => {
+    pos.set(bt.x, bt.y, bt.z);
+    euler.set(0, bt.ry, 0);
+    quat.setFromEuler(euler);
+    scl.set(bt.sx, bt.sy, bt.sz);
+    mat4.compose(pos, quat, scl);
+    bushMesh.setMatrixAt(idx, mat4);
+    bushMesh.setColorAt(idx, col.setHex(bt.color));
+  });
+  bushMesh.instanceMatrix.needsUpdate = true;
+  if (bushMesh.instanceColor) bushMesh.instanceColor.needsUpdate = true;
+  scene.add(bushMesh);
 }
 
 /** Build landmark architecture for Skull Island, Forgotten Fortress & The Misty Island */
 function buildIslandLandmarks(
   scene: THREE.Scene,
   textures: ProceduralTextureSet,
-): { hazardPools: HazardPool[]; mistyRunes: THREE.Mesh[] } {
+): {
+  hazardPools: HazardPool[];
+  mistyRunes: THREE.Mesh[];
+  brazierFlames: THREE.Mesh[];
+  waterfallMesh: THREE.Mesh | null;
+} {
   const hazardPools: HazardPool[] = [];
   const mistyRunes: THREE.Mesh[] = [];
+  const brazierFlames: THREE.Mesh[] = [];
+  let waterfallMesh: THREE.Mesh | null = null;
 
   const stoneMat = new THREE.MeshStandardMaterial({
     color: 0x707577,
@@ -225,6 +489,29 @@ function buildIslandLandmarks(
 
   scene.add(buildHarborDocks(textures));
 
+  // Warm flickering dock & plaza braziers on Tortuga Harbor
+  const harborBraziers: [number, number, number][] = [
+    [-1.4, 2.15, 13.0],
+    [9.4, 2.15, 13.0],
+    [13.4, 2.13, 25.4],
+    [-4.0, Math.max(2.0, getTerrainHeightAt(-4, -5.5).height), -5.5],
+  ];
+  for (const [bx, by, bz] of harborBraziers) {
+    const { group, flame } = buildHarborBrazier();
+    group.position.set(bx, by, bz);
+    scene.add(group);
+    brazierFlames.push(flame);
+  }
+
+  // Shipwright drydock stacked timber planks beside stall 3
+  const timberY = getTerrainHeightAt(15.2, 12.6).height;
+  for (let t = 0; t < 3; t++) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.28, 0.42), woodMat);
+    beam.position.set(15.2, timberY + 0.16 + t * 0.28, 12.6 + (t % 2) * 0.35);
+    beam.rotation.y = 0.2;
+    scene.add(beam);
+  }
+
   // Palms around Tortuga Harbor
   const tortugaPalms: [number, number, number][] = [
     [-22, 6, 1.15], [-18, 16, 0.95], [19, -4, 1.2], [14, -15, 1.05],
@@ -244,31 +531,71 @@ function buildIslandLandmarks(
   const skullGroup = new THREE.Group();
   const cragY = getTerrainHeightAt(179, 140).height;
   const cragMat = new THREE.MeshStandardMaterial({
-    color: 0x5c5b55,
+    color: 0xa69b88,
     map: textures.stoneAlbedo,
     bumpMap: textures.stoneBump,
-    bumpScale: 0.12,
-    roughness: 0.92,
+    bumpScale: 0.14,
+    roughness: 0.88,
   });
-  // Grounded volcanic rock crag sculpted into the peak (no floating sphere!)
-  const rockBase = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 13.5, 14, 7), cragMat);
-  rockBase.position.set(179, cragY - 1.5, 140);
-  const skullCrown = new THREE.Mesh(new THREE.DodecahedronGeometry(7.2, 0), cragMat);
-  skullCrown.scale.set(1.15, 0.92, 0.95);
-  skullCrown.position.set(179, cragY + 4.8, 139.2);
-  const browRidge = new THREE.Mesh(new THREE.BoxGeometry(10.5, 2.2, 5.2), cragMat);
-  browRidge.position.set(179, cragY + 6.4, 134.8);
+  // Tapered natural limestone Skull Crag merged into peak + Sea Cave Mouth + Cascading Waterfall
+  const rockBase = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 11.8, 11.5, 9), cragMat);
+  rockBase.position.set(179, cragY - 4.4, 140);
+  const rockShoulder = new THREE.Mesh(new THREE.DodecahedronGeometry(5.4, 1), cragMat);
+  rockShoulder.scale.set(1.25, 0.8, 1.05);
+  rockShoulder.position.set(173.2, cragY - 2.1, 142.8);
+  const rockShoulderR = new THREE.Mesh(new THREE.DodecahedronGeometry(4.8, 1), cragMat);
+  rockShoulderR.scale.set(1.15, 0.78, 1.05);
+  rockShoulderR.position.set(184.8, cragY - 2.3, 141.6);
+  const skullCrown = new THREE.Mesh(new THREE.DodecahedronGeometry(5.6, 1), cragMat);
+  skullCrown.scale.set(1.06, 0.94, 0.92);
+  skullCrown.position.set(179, cragY + 3.0, 139.2);
+  const browRidge = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.5, 3.8), cragMat);
+  browRidge.position.set(179, cragY + 4.1, 135.4);
   const eyeSocketMat = new THREE.MeshStandardMaterial({
-    color: 0x101c1a,
-    emissive: 0x1ea87c,
-    emissiveIntensity: 0.65,
-    roughness: 0.6,
+    color: 0x0e1d1b,
+    emissive: 0x22c794,
+    emissiveIntensity: 0.9,
+    roughness: 0.5,
   });
-  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.1, 1.4), eyeSocketMat);
-  eyeL.position.set(175.8, cragY + 4.3, 133.4);
+  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.65, 1.3), eyeSocketMat);
+  eyeL.position.set(176.4, cragY + 2.4, 134.2);
   const eyeR = eyeL.clone();
-  eyeR.position.set(182.2, cragY + 4.3, 133.4);
-  skullGroup.add(rockBase, skullCrown, browRidge, eyeL, eyeR);
+  eyeR.position.set(181.6, cragY + 2.4, 134.2);
+  // Dark recessed sea cave entrance carved into the crag's base
+  const caveBack = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.8, 3.2, 4.4, 8, 1, false, 0, Math.PI),
+    new THREE.MeshStandardMaterial({ color: 0x090d11, roughness: 0.95 }),
+  );
+  caveBack.rotation.x = Math.PI / 2;
+  caveBack.position.set(179, cragY - 3.2, 130.8);
+  skullGroup.add(rockBase, rockShoulder, rockShoulderR, skullCrown, browRidge, eyeL, eyeR, caveBack);
+
+  // Cascading animated Waterfall pouring off Skull Crag flank into a misty lagoon pool
+  const wfMat = new THREE.MeshStandardMaterial({
+    color: 0x8ef0ff,
+    emissive: 0x269cb8,
+    emissiveIntensity: 0.55,
+    transparent: true,
+    opacity: 0.78,
+    roughness: 0.18,
+    side: THREE.DoubleSide,
+  });
+  waterfallMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 12.8, 4, 8), wfMat);
+  waterfallMesh.position.set(170.5, cragY + 0.5, 135.8);
+  waterfallMesh.rotation.y = -0.62;
+  waterfallMesh.rotation.x = -0.18;
+  const splashPool = new THREE.Mesh(
+    new THREE.CircleGeometry(4.2, 18),
+    new THREE.MeshBasicMaterial({
+      color: 0xb6f7ff,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    }),
+  );
+  splashPool.rotation.x = -Math.PI / 2;
+  splashPool.position.set(168.4, getTerrainHeightAt(168.4, 133.2).height + 0.16, 133.2);
+  skullGroup.add(waterfallMesh, splashPool);
 
   // Ruined Stone Archway east of crag (near gold chest)
   const archY = getTerrainHeightAt(189, 149).height;
@@ -280,7 +607,7 @@ function buildIslandLandmarks(
   archTop.position.set(189, archY + 6.1, 149);
   skullGroup.add(archP1, archP2, archTop);
 
-  // Abandoned Pirate Campfire + Lean-To Tent on SW beach (162, 122)
+  // Abandoned Pirate Campfire + Lean-To Tent + Tattered Banner on SW beach (162, 122)
   const campY = getTerrainHeightAt(162, 122).height;
   const tent = new THREE.Mesh(
     new THREE.ConeGeometry(2.6, 2.4, 4),
@@ -291,11 +618,19 @@ function buildIslandLandmarks(
   const fireLogs = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 0.32, 7), woodMat);
   fireLogs.position.set(162.8, campY + 0.16, 120.8);
   const embers = new THREE.Mesh(
-    new THREE.SphereGeometry(0.42, 8, 8),
-    new THREE.MeshStandardMaterial({ color: 0xff6b2b, emissive: 0xff4500, emissiveIntensity: 1.5 }),
+    new THREE.SphereGeometry(0.45, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xff823a, emissive: 0xff4500, emissiveIntensity: 1.9 }),
   );
-  embers.position.set(162.8, campY + 0.35, 120.8);
-  skullGroup.add(tent, fireLogs, embers);
+  embers.position.set(162.8, campY + 0.38, 120.8);
+  brazierFlames.push(embers);
+  const campPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 4.6, 6), woodMat);
+  campPole.position.set(156.8, campY + 2.2, 121.5);
+  const campFlag = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.9, 0.9),
+    new THREE.MeshStandardMaterial({ color: 0x8f1e1c, roughness: 0.8, side: THREE.DoubleSide }),
+  );
+  campFlag.position.set(157.8, campY + 3.9, 121.5);
+  skullGroup.add(tent, fireLogs, embers, campPole, campFlag);
 
   // Dense palm grove on Skull Island
   for (let i = 0; i < 16; i++) {
@@ -345,11 +680,24 @@ function buildIslandLandmarks(
   southWallR.position.set(fx + 10.5, fy + 3.4, fz - 16);
   fortGroup.add(northWall, westWall, eastWall, southWallL, southWallR);
 
-  // Courtyard stone paving & decorative fortress cannon
+  // Courtyard stone paving, flickering braziers & fortress banners
   const courtyard = new THREE.Mesh(new THREE.BoxGeometry(26, 0.25, 26), stoneMat);
   courtyard.position.set(fx, fy + 0.14, fz);
   courtyard.receiveShadow = true;
   fortGroup.add(courtyard);
+
+  const bannerMat = new THREE.MeshStandardMaterial({ color: 0x7d1e1c, roughness: 0.78, side: THREE.DoubleSide });
+  for (const [bx, bz] of [[-7, -14], [7, -14], [-10, 10], [10, 10]]) {
+    const { group, flame } = buildHarborBrazier();
+    group.position.set(fx + bx, fy + 0.2, fz + bz);
+    fortGroup.add(group);
+    brazierFlames.push(flame);
+  }
+  for (const ox of [-10.5, 10.5]) {
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 4.4), bannerMat);
+    banner.position.set(fx + ox, fy + 4.4, fz - 17.2);
+    fortGroup.add(banner);
+  }
   scene.add(fortGroup);
 
   // --- LOCATION D: THE MISTY ISLAND (15, 275) ---
@@ -388,7 +736,19 @@ function buildIslandLandmarks(
   altarBase.position.set(4, altarY + 0.6, 288);
   const altarBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), runeMat);
   altarBeacon.position.set(4, altarY + 3.2, 288);
-  mistyGroup.add(altarBase, altarBeacon);
+  const altarShaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 1.45, 24, 10, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x2ef5b6,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  altarShaft.position.set(4, altarY + 13, 288);
+  mistyGroup.add(altarBase, altarBeacon, altarShaft);
   mistyRunes.push(altarBeacon);
 
   // Bubbling Emerald Mist Hazard Pools on The Misty Island
@@ -413,98 +773,376 @@ function buildIslandLandmarks(
   }
   scene.add(mistyGroup);
 
-  return { hazardPools, mistyRunes };
+  buildInstancedIslandProps(scene);
+
+  // V8 Environmental Storytelling Landmarks (low-draw-call harbor cargo, pirate warnings & coastal ruins)
+  const storyGroup = new THREE.Group();
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0x6e4a2a, roughness: 0.88 });
+  const barrelMat = new THREE.MeshStandardMaterial({ color: 0x57361c, roughness: 0.85 });
+  const ropeMat = new THREE.MeshStandardMaterial({ color: 0xb69c6d, roughness: 0.92 });
+  const flagRedMat = new THREE.MeshStandardMaterial({
+    color: 0x9c2824,
+    roughness: 0.78,
+    side: THREE.DoubleSide,
+  });
+
+  // Tortuga Harbor Quay: stacked trade crates, rum barrels & coiled mooring ropes seated flush on pier deck (y = 2.15)
+  const quayCargo: Array<[number, number, number, number]> = [
+    [8.2, 14.6, 2.15, 0.25],
+    [7.8, 21.8, 2.15, -0.35],
+    [16.8, 20.6, 2.13, 0.5],
+  ];
+  for (const [cx, cz, deckY, ry] of quayCargo) {
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.88, 0.95), crateMat);
+    crate.position.set(cx, deckY + 0.44, cz);
+    crate.rotation.y = ry;
+    crate.castShadow = true;
+    crate.receiveShadow = true;
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.40, 0.92, 8), barrelMat);
+    barrel.position.set(cx + 0.92, deckY + 0.46, cz + 0.22);
+    barrel.castShadow = true;
+    barrel.receiveShadow = true;
+    const ropeCoil = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.08, 6, 12), ropeMat);
+    ropeCoil.rotation.x = Math.PI / 2;
+    ropeCoil.position.set(cx - 0.78, deckY + 0.08, cz + 0.42);
+    storyGroup.add(crate, barrel, ropeCoil);
+  }
+
+  // Skull Island Warning Totem & Wrecked Longboat Ribs near landing cove
+  const skullPoleY = getTerrainHeightAt(-148, 86).height;
+  const warningPole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 4.6, 7), barrelMat);
+  warningPole.position.set(-148, skullPoleY + 2.2, 86);
+  warningPole.rotation.z = 0.09;
+  const warningPennant = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.95), flagRedMat);
+  warningPennant.position.set(-147.0, skullPoleY + 3.9, 86);
+  const skullOrb = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.34, 0),
+    new THREE.MeshStandardMaterial({ color: 0xe6decb, roughness: 0.72 }),
+  );
+  skullOrb.position.set(-148.2, skullPoleY + 4.55, 86);
+  storyGroup.add(warningPole, warningPennant, skullOrb);
+
+  // Forgotten Fortress weathered coastal cannon & supply stack near approach
+  const fortPropY = getTerrainHeightAt(156, 128).height;
+  const fortCarriage = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 1.4), crateMat);
+  fortCarriage.position.set(156, fortPropY + 0.3, 128);
+  fortCarriage.rotation.y = -0.5;
+  const fortBarrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.16, 0.24, 1.85, 8),
+    new THREE.MeshStandardMaterial({ color: 0x2c3036, metalness: 0.72, roughness: 0.45 }),
+  );
+  fortBarrel.rotation.x = Math.PI / 2 - 0.14;
+  fortBarrel.rotation.z = 0.5;
+  fortBarrel.position.set(156, fortPropY + 0.72, 128);
+  storyGroup.add(fortCarriage, fortBarrel);
+
+  scene.add(storyGroup);
+
+  return { hazardPools, mistyRunes, brazierFlames, waterfallMesh };
 }
 
-/** Build the complete 3D ocean, islands, sky, clouds, NPCs, and treasure spots */
+/** Build the complete 3D ocean (GPU wave shader), sky dome, islands, clouds, NPCs, hidden sites & wildlife */
 export function buildGameWorld(
   scene: THREE.Scene,
   textures: ProceduralTextureSet,
   dugSpotIds: string[],
+  discoveredSiteIds: string[] = [],
+  frontierSaved?: {
+    activatedRunes: string[];
+    harvestedMineralIds: string[];
+    collectedUnderwaterRelicIds: string[];
+  },
 ): WorldHandles {
-  // 1. Dynamic Ocean Mesh (980 x 980, centered on world midpoint (0, 130))
-  const oceanGeo = new THREE.PlaneGeometry(1180, 1180, 64, 64);
+  // 1. Stylized Animated Ocean Shader Mesh (4600 x 4600 covering V19 Veil of Stars + Far Meridian + DoubleSide underwater ceiling)
+  const oceanGeo = new THREE.PlaneGeometry(4600, 4600, 118, 118);
   oceanGeo.rotateX(-Math.PI / 2);
   const oceanPos = oceanGeo.attributes.position;
-  const oceanBasePos = new Float32Array(oceanPos.array.length);
-  oceanBasePos.set(oceanPos.array);
-
-  const oceanColors = new Float32Array(oceanPos.count * 3);
-  const cDeep = new THREE.Color(0x06385c);
-  const cMid = new THREE.Color(0x0b5e85);
-  const cShallow = new THREE.Color(0x1da2ab);
-  const tmpC = new THREE.Color();
+  const depthAttr = new Float32Array(oceanPos.count);
 
   for (let i = 0; i < oceanPos.count; i++) {
-    const wx = oceanPos.getX(i);
-    const wz = oceanPos.getZ(i) + 120;
+    const wx = oceanPos.getX(i) + 280;
+    const wz = oceanPos.getZ(i) + 420;
     const { height } = getTerrainHeightAt(wx, wz);
-    if (height > -1.5) {
-      tmpC.copy(cShallow);
-    } else if (height > -4.5) {
-      tmpC.copy(cMid);
-    } else {
-      tmpC.copy(cDeep);
-    }
-    oceanColors[i * 3] = tmpC.r;
-    oceanColors[i * 3 + 1] = tmpC.g;
-    oceanColors[i * 3 + 2] = tmpC.b;
+    // 0 = deep open ocean, 1 = shallow coastline
+    depthAttr[i] = THREE.MathUtils.clamp((height + 5.8) / 5.9, 0, 1);
   }
-  oceanGeo.setAttribute('color', new THREE.BufferAttribute(oceanColors, 3));
+  oceanGeo.setAttribute('aDepth', new THREE.BufferAttribute(depthAttr, 3 - 2));
 
-  const oceanMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.36,
-    metalness: 0.08,
-    envMapIntensity: 0.24,
-    flatShading: false,
+  const oceanUniforms: OceanUniforms = {
+    uTime: { value: 0 },
+    uStormFactor: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(0.55, 0.7, -0.45).normalize() },
+    uSunColor: { value: new THREE.Color(0xfff0cf) },
+    uSkyColor: { value: new THREE.Color(0x63a6d4) },
+    uDeepColor: { value: new THREE.Color(0x0b4c7a) },
+    uMidColor: { value: new THREE.Color(0x1374a8) },
+    uShallowColor: { value: new THREE.Color(0x26c4bf) },
+    uFogColor: { value: new THREE.Color(0x6fb4d8) },
+    uFogDensity: { value: 0.0014 },
+    uNightFactor: { value: 0 },
+    uRippleDetail: { value: 1.0 },
+    uBiolumFactor: { value: 0.0 },
+    uTideOffset: { value: 0.0 },
+  };
+
+  const oceanMat = new THREE.ShaderMaterial({
+    uniforms: oceanUniforms as unknown as Record<string, THREE.IUniform>,
+    side: THREE.DoubleSide,
+    transparent: true,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uStormFactor;
+      uniform float uTideOffset;
+      attribute float aDepth;
+
+      varying vec3 vWorldPos;
+      varying vec3 vNormal;
+      varying float vDepth;
+      varying float vWaveHeight;
+
+      float waveElevation(vec2 p, float t, float storm) {
+        float amp = 0.44 + storm * 0.88;
+        float w1 = sin(p.x * 0.044 + p.y * 0.015 + t * 1.12) * 0.54;
+        float w2 = cos(p.y * 0.056 - p.x * 0.022 - t * 0.94) * 0.42;
+        float w3 = sin((p.x - p.y) * 0.095 + t * 1.68) * 0.22;
+        float w4 = cos((p.x * 0.14 + p.y * 0.11) - t * 2.35) * (0.09 + storm * 0.12);
+        return (w1 + w2 + w3 + w4) * amp;
+      }
+
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        float h = waveElevation(worldPos.xz, uTime, uStormFactor);
+        // Calm waves gently right at very shallow beaches & apply real lunar tide offset
+        float shoreDamp = mix(1.0, 0.45, smoothstep(0.65, 1.0, aDepth));
+        worldPos.y += h * shoreDamp + uTideOffset;
+
+        float eps = 0.9;
+        float hx = waveElevation(worldPos.xz + vec2(eps, 0.0), uTime, uStormFactor) * shoreDamp;
+        float hz = waveElevation(worldPos.xz + vec2(0.0, eps), uTime, uStormFactor) * shoreDamp;
+        vec3 n = normalize(vec3(h * shoreDamp - hx, eps, h * shoreDamp - hz));
+
+        vWorldPos = worldPos.xyz;
+        vNormal = n;
+        vDepth = aDepth;
+        vWaveHeight = h;
+
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uStormFactor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform vec3 uSkyColor;
+      uniform vec3 uDeepColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uShallowColor;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      uniform float uNightFactor;
+      uniform float uRippleDetail;
+      uniform float uBiolumFactor;
+
+      varying vec3 vWorldPos;
+      varying vec3 vNormal;
+      varying float vDepth;
+      varying float vWaveHeight;
+
+      void main() {
+        vec3 viewVec = cameraPosition - vWorldPos;
+        float dist = length(viewVec);
+        vec3 V = viewVec / max(0.001, dist);
+
+        // Multi-scale animated surface micro-ripples scaled by Graphics Quality Preset
+        vec2 p = vWorldPos.xz;
+        float r1 = sin(p.x * 0.44 + uTime * 2.1 + cos(p.y * 0.36 - uTime * 1.4));
+        float r2 = cos(p.y * 0.58 - uTime * 1.85 + sin(p.x * 0.31 + uTime * 1.1));
+        float r3 = sin((p.x + p.y) * 0.92 + uTime * 2.7) * 0.5;
+        float rippleAmt = (0.068 + uStormFactor * 0.062) * uRippleDetail;
+        vec3 N = normalize(vNormal + vec3((r1 + r3) * rippleAmt, 0.0, (r2 - r3) * rippleAmt));
+
+        // Distance & depth-driven stylized Caribbean/deep ocean color gradient
+        float distFade = smoothstep(52.0, 440.0, dist);
+        float troughDeep = smoothstep(0.18, -0.58, vWaveHeight) * 0.24;
+        vec3 baseWater = mix(uMidColor, uDeepColor, clamp(distFade * 0.70 + (1.0 - vDepth) * 0.38 + troughDeep, 0.0, 1.0));
+        baseWater = mix(baseWater, uShallowColor, smoothstep(0.28, 0.86, vDepth));
+
+        // Shimmering coastal lagoon caustics in shallow sandbars
+        float causticNet = pow(max(0.0, sin(p.x * 0.85 + uTime * 1.7) * cos(p.y * 0.85 - uTime * 1.45)), 2.0);
+        baseWater += vec3(0.14, 0.38, 0.40) * smoothstep(0.45, 0.92, vDepth) * causticNet * 0.34 * (1.0 - uNightFactor * 0.8) * uRippleDetail;
+
+        // Darken & desaturate slightly during storms and night
+        vec3 stormTint = vec3(0.08, 0.17, 0.24);
+        baseWater = mix(baseWater, stormTint, uStormFactor * 0.52);
+        baseWater *= mix(1.0, 0.34, uNightFactor);
+
+        // Vibrant subsurface turquoise scatter on wave crests facing sun
+        float crestLift = smoothstep(0.10, 0.74, vWaveHeight);
+        vec3 sssColor = mix(vec3(0.14, 0.72, 0.79), vec3(0.14, 0.34, 0.44), uStormFactor);
+        baseWater += sssColor * crestLift * 0.30 * (1.0 - uNightFactor * 0.72);
+
+        // Diffuse sun shading (bright vibrant daytime water)
+        vec3 L = normalize(uSunDir);
+        float NdotL = max(dot(N, L), 0.0);
+        vec3 color = baseWater * (0.76 + 0.48 * NdotL);
+
+        // Controlled Fresnel reflection of sky (capped so water never turns milky white!)
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
+        vec3 skyRefl = mix(uSkyColor * 0.78, uMidColor * 1.18, 0.34);
+        color = mix(color, skyRefl, clamp(fresnel * 0.38, 0.0, 0.38));
+
+        // Crisp twinkling sun specular path across wave ripples (no blurry white spotlight!)
+        vec3 H = normalize(L + V);
+        float specTight = pow(max(dot(N, H), 0.0), 210.0);
+        float specSparkle = pow(max(dot(N, H), 0.0), 46.0) * smoothstep(0.08, 0.88, r1 * r2 + 0.46);
+        color += uSunColor * (specTight * 0.95 + specSparkle * 0.28) * (1.0 - uStormFactor * 0.65) * (1.0 - uNightFactor * 0.46);
+
+        // Dual-layer animated coastal shoreline surf foam + crisp wave crest whitecaps
+        float surfWave = sin(vDepth * 28.0 - uTime * 3.1 + r1 * 1.45);
+        float surfRing = smoothstep(0.72, 0.96, vDepth) * smoothstep(0.02, 0.62, surfWave) * 0.68;
+        float beachEdge = smoothstep(0.90, 0.99, vDepth) * 0.55;
+        float whitecap = smoothstep(0.66, 1.20, vWaveHeight + r1 * 0.14) * (0.30 + uStormFactor * 0.38);
+        float foamMask = clamp(surfRing + beachEdge + whitecap, 0.0, 0.86);
+        vec3 foamColor = mix(vec3(0.94, 0.98, 1.0), vec3(0.20, 0.28, 0.38), clamp(uNightFactor * 0.86 + uStormFactor * 0.22, 0.0, 0.9));
+        // V19 Veil of Stars bioluminescent indigo waters & luminous cyan-violet wave glow
+        if (uBiolumFactor > 0.01) {
+          vec3 veilIndigo = vec3(0.05, 0.09, 0.25);
+          color = mix(color, veilIndigo, uBiolumFactor * 0.46);
+          float bioWave = pow(max(0.0, sin(p.x * 0.26 + uTime * 1.4) * cos(p.y * 0.28 - uTime * 1.1)), 2.0);
+          float bioGlow = (smoothstep(0.20, 0.95, vDepth) * 0.65 + smoothstep(0.22, 0.85, vWaveHeight) * 0.55 + bioWave * 0.35);
+          color += vec3(0.14, 0.84, 0.96) * bioGlow * uBiolumFactor * 0.42;
+          foamColor = mix(foamColor, vec3(0.45, 0.95, 1.0), uBiolumFactor * 0.72);
+        }
+        color = mix(color, foamColor, foamMask);
+
+        // Match Three.js FogExp2 seamlessly at the horizon
+        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+        color = mix(color, uFogColor, clamp(fogFactor, 0.0, 0.94));
+
+        if (!gl_FrontFacing) {
+          // Looking up from underwater: shimmering translucent teal ocean surface
+          vec3 uwSurface = mix(vec3(0.08, 0.42, 0.56), vec3(0.45, 0.92, 0.98), clamp(crestLift * 0.65 + 0.25, 0.0, 1.0));
+          gl_FragColor = vec4(mix(uwSurface, uFogColor, clamp(fogFactor * 0.7, 0.0, 0.85)), 0.64);
+          return;
+        }
+
+        gl_FragColor = vec4(color, 1.0);
+      }
+    `,
   });
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
-  oceanMesh.position.set(0, 0, 120);
-  oceanMesh.receiveShadow = true;
+  oceanMesh.position.set(280, 0, 420);
   scene.add(oceanMesh);
 
-  // Deep ocean skirt extending to horizon so no edges ever show
-  const skirtMesh = new THREE.Mesh(
-    new THREE.RingGeometry(560, 1650, 32),
-    new THREE.MeshStandardMaterial({
-      color: 0x063457,
-      roughness: 0.42,
-      metalness: 0.06,
-      envMapIntensity: 0.2,
-    }),
-  );
-  skirtMesh.rotation.x = -Math.PI / 2;
-  skirtMesh.position.set(0, -0.45, 120);
-  scene.add(skirtMesh);
+  // 2. Procedural Gradient Sky Dome with Sun Halo, Sunset Glow, Moon & Twinkling Night Stars
+  const skyUniforms: SkyUniforms = {
+    uZenithColor: { value: new THREE.Color(0x1f6aa5) },
+    uHorizonColor: { value: new THREE.Color(0x8ecae6) },
+    uSunDir: { value: new THREE.Vector3(0.55, 0.7, -0.45).normalize() },
+    uSunColor: { value: new THREE.Color(0xffe9a8) },
+    uSunGlow: { value: 0.4 },
+    uNightFactor: { value: 0 },
+    uStormFactor: { value: 0 },
+    uTime: { value: 0 },
+  };
+  const skyMat = new THREE.ShaderMaterial({
+    uniforms: skyUniforms as unknown as Record<string, THREE.IUniform>,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uZenithColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform float uSunGlow;
+      uniform float uNightFactor;
+      uniform float uStormFactor;
+      uniform float uTime;
 
-  // 2. Islands terrain meshes
+      varying vec3 vDir;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = clamp(d.y, 0.0, 1.0);
+        vec3 col = mix(uHorizonColor, uZenithColor, pow(h, 0.58));
+
+        // Warm atmospheric scattering glow around sun & horizon during sunrise/golden hour/sunset
+        float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
+        float halo = pow(sunDot, 12.0) * (0.45 + uSunGlow * 0.65) * (1.0 - uStormFactor * 0.75);
+        float sunDisc = smoothstep(0.9965, 0.9988, sunDot) * (1.0 - uStormFactor * 0.85) * (1.0 - uNightFactor);
+        col += uSunColor * (halo + sunDisc * 1.4);
+
+        // Twinkling stars & soft moon at Night
+        if (uNightFactor > 0.05 && d.y > 0.06) {
+          vec2 starUv = floor(d.xz / (d.y + 0.25) * 95.0);
+          float starSeed = hash(starUv);
+          if (starSeed > 0.992) {
+            float twinkle = 0.55 + 0.45 * sin(uTime * 2.8 + starSeed * 62.0);
+            col += vec3(0.88, 0.94, 1.0) * twinkle * uNightFactor * (1.0 - uStormFactor * 0.85) * smoothstep(0.06, 0.25, d.y);
+          }
+          vec3 moonDir = normalize(vec3(-0.45, 0.52, -0.72));
+          float moonDot = max(dot(d, moonDir), 0.0);
+          float moonDisc = smoothstep(0.9975, 0.999, moonDot);
+          float moonHalo = pow(moonDot, 32.0) * 0.25;
+          col += vec3(0.82, 0.9, 1.0) * (moonDisc + moonHalo) * uNightFactor * (1.0 - uStormFactor * 0.8);
+        }
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(2400, 28, 16), skyMat);
+  scene.add(skyMesh);
+
+  // 3. Islands terrain meshes
   for (const isl of ISLANDS) {
     scene.add(buildIslandTerrain(isl, textures));
   }
 
-  // 3. Landmarks, Harbor Buildings, Docks, Ruins & Monoliths
-  const { hazardPools, mistyRunes } = buildIslandLandmarks(scene, textures);
+  // 4. Landmarks, Harbor Buildings, Docks, Waterfall, Ruins, Braziers & Monoliths
+  const { hazardPools, mistyRunes, brazierFlames, waterfallMesh } = buildIslandLandmarks(scene, textures);
 
-  // 4. Stylized Moving Clouds & Sun Disc
+  // 4b. V6 Frontier Regions (Shattered Archipelago, Crownfall Capital, Sunken Kingdom Underwater, Ashen Frontier)
+  const frontier = buildFrontierRegions(
+    scene,
+    textures,
+    frontierSaved?.activatedRunes ?? [],
+    frontierSaved?.harvestedMineralIds ?? [],
+    frontierSaved?.collectedUnderwaterRelicIds ?? [],
+  );
+
+  // 5. Layered Stylized Moving Clouds & Sun Disc
   const cloudsGroup = new THREE.Group();
   const cloudMat = new THREE.MeshStandardMaterial({
     color: 0xf7f2e8,
     roughness: 0.95,
     metalness: 0,
   });
-  for (let c = 0; c < 18; c++) {
+  for (let c = 0; c < 22; c++) {
     const cg = new THREE.Group();
-    const angle = (c / 18) * Math.PI * 2;
-    const dist = 120 + (c % 4) * 95;
-    cg.position.set(Math.cos(angle) * dist, 68 + (c % 3) * 14, 120 + Math.sin(angle) * dist);
-    for (let p = 0; p < 3; p++) {
+    const angle = (c / 22) * Math.PI * 2;
+    const dist = 110 + (c % 5) * 90;
+    cg.position.set(Math.cos(angle) * dist, 72 + (c % 4) * 14, 120 + Math.sin(angle) * dist);
+    for (let p = 0; p < 4; p++) {
       const puff = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(9 + (p === 1 ? 5 : 0), 1),
+        new THREE.DodecahedronGeometry(8.5 + (p === 1 ? 5.5 : p === 2 ? 3.5 : 0), 1),
         cloudMat,
       );
-      puff.scale.set(1.5, 0.55, 1.0);
-      puff.position.set((p - 1) * 10, p === 1 ? 2.5 : 0, (p % 2) * 3);
+      puff.scale.set(1.55, 0.52, 1.05);
+      puff.position.set((p - 1.5) * 9.5, p === 1 ? 2.8 : p === 2 ? 1.5 : 0, (p % 2) * 3.5);
       cg.add(puff);
     }
     cloudsGroup.add(cg);
@@ -512,19 +1150,19 @@ export function buildGameWorld(
   scene.add(cloudsGroup);
 
   const sunMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(18, 16, 16),
+    new THREE.SphereGeometry(14, 14, 14),
     new THREE.MeshBasicMaterial({ color: 0xffe7a8 }),
   );
-  sunMesh.position.set(320, 210, -240);
+  sunMesh.visible = false; // Rendered cleanly inside the procedural Sky Dome shader
   scene.add(sunMesh);
 
-  // 5. Rain Particle InstancedMesh (hidden when clear/cloudy)
-  const rainCount = 240;
-  const rainGeo = new THREE.BoxGeometry(0.06, 1.5, 0.06);
+  // 6. Rain Particle InstancedMesh (hidden when clear/cloudy/foggy)
+  const rainCount = 280;
+  const rainGeo = new THREE.BoxGeometry(0.055, 1.65, 0.055);
   const rainMat = new THREE.MeshBasicMaterial({
     color: 0xc2d8e8,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.58,
   });
   const rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, rainCount);
   rainMesh.frustumCulled = false;
@@ -532,32 +1170,64 @@ export function buildGameWorld(
   const rainDrops: { x: number; y: number; z: number; speed: number }[] = [];
   for (let i = 0; i < rainCount; i++) {
     rainDrops.push({
-      x: (Math.random() - 0.5) * 65,
+      x: (Math.random() - 0.5) * 68,
       y: Math.random() * 32,
-      z: (Math.random() - 0.5) * 65,
-      speed: 26 + Math.random() * 14,
+      z: (Math.random() - 0.5) * 68,
+      speed: 28 + Math.random() * 14,
     });
   }
   scene.add(rainMesh);
 
-  // 6. Tortuga Harbor Interactive NPCs
-  const npcs: NpcEntity[] = HARBOR_NPCS.map((cfg) => {
+  // 7. Settlement & Outpost Interactive NPCs across all 4 archipelago ports
+  const npcs: NpcEntity[] = HARBOR_NPCS.map((cfg, idx) => {
     const rig = buildPirateCharacter(textures, {
       coatColor: cfg.coatColor,
       hatColor: cfg.hatColor,
-      sashColor: 0xc48b2d,
+      sashColor:
+        cfg.id === 'navy_quartermaster' || cfg.id === 'faction_envoy'
+          ? 0xe6c36a
+          : cfg.id === 'abyssal_archivist'
+            ? 0x4be3b5
+            : 0xc48b2d,
       isPlayer: false,
     });
-    // Hide weapons on peaceful harbor merchants
     rig.cutlass.visible = false;
-    const baseY = Math.max(2.12, getTerrainHeightAt(cfg.x, cfg.z).height);
+    const terrainY = getTerrainHeightAt(cfg.x, cfg.z).height;
+    const dockY = getDockHeightAt(cfg.x, cfg.z);
+    const baseY = dockY !== null ? dockY : cfg.islandId === 'tortuga' ? Math.max(2.12, terrainY) : Math.max(1.25, terrainY);
     rig.root.position.set(cfg.x, baseY, cfg.z);
     rig.root.rotation.y = cfg.facing;
     scene.add(rig.root);
-    return { config: cfg, rig, baseY };
+
+    // Give core outer-island trading posts a distinct faction market stall landmark
+    if (cfg.islandId === 'skull_island' || cfg.islandId === 'forgotten_fortress' || cfg.islandId === 'misty_island') {
+      const awningColor =
+        cfg.islandId === 'skull_island'
+          ? 0xc8932b
+          : cfg.islandId === 'forgotten_fortress'
+            ? 0x245585
+            : 0x1f7d68;
+      const stall = buildMarketStall(awningColor);
+      const sx = cfg.x - Math.sin(cfg.facing) * 2.4;
+      const sz = cfg.z - Math.cos(cfg.facing) * 2.4;
+      const sy = Math.max(1.15, getTerrainHeightAt(sx, sz).height);
+      stall.position.set(sx, sy, sz);
+      stall.rotation.y = cfg.facing;
+      scene.add(stall);
+    }
+
+    return {
+      config: cfg,
+      rig,
+      baseY,
+      homeX: cfg.x,
+      homeZ: cfg.z,
+      patrolRadius: cfg.id === 'harbor_master' ? 1.8 : 1.15,
+      patrolPhase: idx * 1.4,
+    };
   });
 
-  // 7. Buried Treasure Spots (red weathered X-mark + buried chest that pops out when dug!)
+  // 8. Buried Treasure Spots (red weathered X-mark + buried chest that pops out when dug!)
   const xMat = new THREE.MeshStandardMaterial({
     color: 0x9f241e,
     emissive: 0x5c110d,
@@ -569,7 +1239,6 @@ export function buildGameWorld(
     const markerGroup = new THREE.Group();
     markerGroup.position.set(cfg.x, groundY + 0.08, cfg.z);
 
-    // Subtle dirt mound + X-mark
     const mound = new THREE.Mesh(
       new THREE.CylinderGeometry(1.1, 1.5, 0.25, 10),
       new THREE.MeshStandardMaterial({ color: 0x8f6b43, roughness: 0.95 }),
@@ -580,10 +1249,9 @@ export function buildGameWorld(
     const bar2 = bar1.clone();
     bar2.rotation.y = -Math.PI / 4;
 
-    // Subtle golden glint beacon so treasure hunters can spot it once near the landmark
     const glint = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.24, 0),
-      new THREE.MeshBasicMaterial({ color: 0xffdf75, transparent: true, opacity: 0.72 }),
+      new THREE.MeshBasicMaterial({ color: 0xffdf75, transparent: true, opacity: 0.78 }),
     );
     glint.position.y = 1.45;
     markerGroup.add(mound, bar1, bar2, glint);
@@ -610,36 +1278,184 @@ export function buildGameWorld(
     };
   });
 
-  // Ocean vertex updater (every frame or paced frame, zero allocations)
-  let oceanTick = 0;
+  // 9. Interactive Hidden Island Exploration Sites (caves, wreck beach, smuggler camp, armory, rune sanctum)
+  const siteWoodMat = new THREE.MeshStandardMaterial({ color: 0x5d3b22, roughness: 0.85 });
+  const siteBrassMat = new THREE.MeshStandardMaterial({ color: 0xd9a845, roughness: 0.28, metalness: 0.82 });
+  const siteCrystalMat = new THREE.MeshStandardMaterial({
+    color: 0x5effcf,
+    emissive: 0x1ed89e,
+    emissiveIntensity: 1.5,
+    roughness: 0.2,
+  });
+
+  const siteMarkers: SiteMarkerEntity[] = ISLAND_SITES.map((cfg) => {
+    const groundY = Math.max(0.85, getTerrainHeightAt(cfg.x, cfg.z).height);
+    const group = new THREE.Group();
+    group.position.set(cfg.x, groundY, cfg.z);
+
+    if (cfg.kind === 'camp') {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.85, 1.15), siteWoodMat);
+      crate.position.set(0, 0.42, 0);
+      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.46, 7), siteCrystalMat);
+      bottle.position.set(0.15, 1.06, 0.1);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.9, 8), siteWoodMat);
+      barrel.position.set(-0.95, 0.45, 0.35);
+      group.add(crate, bottle, barrel);
+    } else if (cfg.kind === 'cave') {
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.75, 1.0, 0.72, 7),
+        new THREE.MeshStandardMaterial({ color: 0x565c5e, roughness: 0.88 }),
+      );
+      plinth.position.y = 0.36;
+      const idol = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), siteCrystalMat);
+      idol.position.y = 1.25;
+      group.add(plinth, idol);
+    } else if (cfg.kind === 'shipwreck_beach') {
+      const boat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.62, 1.4), siteWoodMat);
+      boat.position.set(0, 0.28, 0);
+      boat.rotation.set(0.18, 0.42, -0.22);
+      const sextant = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.055, 6, 12, Math.PI), siteBrassMat);
+      sextant.position.set(0.3, 0.88, 0.15);
+      group.add(boat, sextant);
+    } else if (cfg.kind === 'ruins') {
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.35, 0.45), siteWoodMat);
+      rack.position.y = 0.68;
+      const keg = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.36, 0.85, 8),
+        new THREE.MeshStandardMaterial({ color: 0x7c1f1a, roughness: 0.72 }),
+      );
+      keg.position.set(1.05, 0.42, 0.25);
+      const ledger = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.36), siteBrassMat);
+      ledger.position.set(0, 1.42, 0);
+      group.add(rack, keg, ledger);
+    } else {
+      const pedestal = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.85, 1.15, 0.95, 6),
+        new THREE.MeshStandardMaterial({ color: 0x1d282e, roughness: 0.48 }),
+      );
+      pedestal.position.y = 0.48;
+      const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), siteCrystalMat);
+      prism.position.y = 1.65;
+      group.add(pedestal, prism);
+    }
+
+    const discovered = discoveredSiteIds.includes(cfg.id);
+    const glint = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.26, 0),
+      new THREE.MeshBasicMaterial({
+        color: cfg.kind === 'sanctum' || cfg.kind === 'cave' ? 0x66ffd8 : 0xffdf75,
+        transparent: true,
+        opacity: discovered ? 0.18 : 0.86,
+      }),
+    );
+    glint.position.y = 2.45;
+    glint.visible = !discovered;
+    group.add(glint);
+    scene.add(group);
+
+    return { config: cfg, group, glint, discovered };
+  });
+
+  // 10. Ambient Living World Wildlife: Soaring Seabirds, Shoreline Sand Crabs & Leaping Sea Fish
+  const seabirds: SeabirdEntity[] = [];
+  const birdAnchors: Array<{ x: number; z: number; r: number; alt: number; speed: number; tracksShipwreck?: boolean }> = [
+    { x: 0, z: 8, r: 28, alt: 19, speed: 0.44 },
+    { x: 4, z: 16, r: 34, alt: 23, speed: 0.36 },
+    { x: -6, z: -4, r: 26, alt: 26, speed: -0.4 },
+    { x: 175, z: 135, r: 38, alt: 27, speed: 0.38 },
+    { x: 175, z: 135, r: 44, alt: 31, speed: -0.32 },
+    { x: -185, z: 145, r: 42, alt: 25, speed: 0.35 },
+    { x: 15, z: 275, r: 36, alt: 28, speed: 0.34 },
+    { x: 60, z: 95, r: 22, alt: 16, speed: 0.56, tracksShipwreck: true },
+    { x: 60, z: 95, r: 17, alt: 19, speed: -0.62, tracksShipwreck: true },
+    { x: 95, z: 70, r: 48, alt: 24, speed: 0.3 },
+  ];
+  birdAnchors.forEach((b, idx) => {
+    const rig = buildSeabird();
+    rig.root.position.set(b.x + b.r, b.alt, b.z);
+    scene.add(rig.root);
+    seabirds.push({
+      rig,
+      centerX: b.x,
+      centerZ: b.z,
+      orbitRadius: b.r,
+      altitude: b.alt,
+      speed: b.speed,
+      phase: idx * 1.15,
+      tracksShipwreck: b.tracksShipwreck,
+    });
+  });
+
+  const crabs: CrabEntity[] = [];
+  const crabSpots: [number, number][] = [
+    [-19, 17], [-14, 21], [23, 12], [25, -8],
+    [152, 118], [164, 112], [198, 126], [-156, 124],
+  ];
+  crabSpots.forEach(([cx, cz], idx) => {
+    const mesh = buildSandCrab();
+    const cy = Math.max(0.45, getTerrainHeightAt(cx, cz).height);
+    mesh.position.set(cx, cy, cz);
+    scene.add(mesh);
+    crabs.push({
+      mesh,
+      homeX: cx,
+      homeZ: cz,
+      dirAngle: idx * 0.9,
+      phase: idx * 1.3,
+    });
+  });
+
+  const leapingFish: FishEntity[] = [];
+  const fishMat = new THREE.MeshStandardMaterial({ color: 0x9ce2f2, roughness: 0.25, metalness: 0.72 });
+  const fishSpots: [number, number][] = [
+    [34, 42], [68, 72], [128, 108], [-65, 65], [-115, 118], [45, 195],
+  ];
+  fishSpots.forEach(([fx, fz], idx) => {
+    const mesh = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.95, 6), fishMat);
+    mesh.rotation.x = Math.PI / 2;
+    mesh.position.set(fx, -1.5, fz);
+    scene.add(mesh);
+    leapingFish.push({
+      mesh,
+      centerX: fx,
+      centerZ: fz,
+      phase: idx * 1.9,
+      period: 4.5 + (idx % 3) * 1.4,
+    });
+  });
+
+  const story = buildStoryWorld(scene, textures);
+  const veil = buildVeilWorld(scene, textures);
+
+  // Fast GPU-driven ocean update (zero CPU vertex loop!)
   const updateOcean = (time: number, stormFactor: number) => {
-    oceanTick++;
-    // Smooth wave update without saturating software CPU
-    const pos = oceanGeo.attributes.position as THREE.BufferAttribute;
-    const arr = pos.array as Float32Array;
-    for (let i = 0; i < pos.count; i++) {
-      const idx = i * 3;
-      const wx = oceanBasePos[idx];
-      const wz = oceanBasePos[idx + 2] + 120;
-      arr[idx + 1] = getWaveHeight(wx, wz, time, stormFactor);
-    }
-    pos.needsUpdate = true;
-    if (oceanTick % 3 === 0) {
-      oceanGeo.computeVertexNormals();
-    }
+    oceanUniforms.uTime.value = time;
+    oceanUniforms.uStormFactor.value = stormFactor;
   };
 
   return {
     oceanMesh,
-    oceanBasePos,
+    oceanUniforms,
+    skyMesh,
+    skyUniforms,
     cloudsGroup,
+    cloudMat,
     sunMesh,
     rainMesh,
     rainDrops,
     npcs,
     treasureSpots,
+    siteMarkers,
+    seabirds,
+    crabs,
+    leapingFish,
     hazardPools,
     mistyRunes,
+    brazierFlames,
+    waterfallMesh,
+    frontier,
+    story,
+    veil,
     updateOcean,
   };
 }
