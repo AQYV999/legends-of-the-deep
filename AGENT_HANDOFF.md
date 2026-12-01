@@ -53,7 +53,7 @@
 2. **No Email Provider:** Self-service password reset is not implemented.
 3. **Engine Monolith Size:** `src/game/PirateGameEngine.ts` (~13,130 lines) centralizes Three.js rendering, physics, combat, input, and HUD snapshots; edits must be surgical and verified with `tsc --noEmit` + `vite build`.
 4. **WebGL Audio Policy Warnings:** Headless or fresh browser loads emit standard browser autoplay warnings for `AudioContext` until the first user gesture (0 console errors).
-5. **No Git Remote Configured Inside AI Studio Container:** The workspace has no `.git` directory or GitHub credentials configured locally; pushing to GitHub requires manual action or AI Studio's GitHub export/sync UI.
+5. **GitHub Repository & CI Verification Status:** The public GitHub repository (`AQYV999/legends-of-the-deep`, default branch `main`) has already been created, V25 remains frozen, and the GitHub Actions CI workflow (`.github/workflows/ci.yml`) has been added. GitHub-hosted CI verification is pending until the `chore/v25-handoff-ci` branch is pushed.
 
 ---
 
@@ -171,7 +171,7 @@ npm start
 
 ## F. Recommended Next Steps (For Future Milestones — Not Started)
 
-1. **GitHub Repository Initialization & Push:** Export or initialize Git locally (`git init`, verify `git status`, push to your GitHub remote) and enable CI running `npm run lint && npm test && npm run build`.
+1. **GitHub CI Verification & PR Merge:** Push `chore/v25-handoff-ci` to `AQYV999/legends-of-the-deep` (default branch `main`) and verify the GitHub Actions CI workflow (`.github/workflows/ci.yml` running `npm run lint`, `npm test`, and `npm run build`) passes on GitHub-hosted runners before merging.
 2. **Managed Database Migration (Production Gate):** Replace local JSON persistence in `server/store.ts`, `server/communityStore.ts`, and `server/reportStore.ts` with PostgreSQL/Cloud SQL or Firestore before moving `RELEASE_CHANNEL` to `production`.
 3. **V25 Dynamic Encounter Spawning (Optional Polish):** Spawn dedicated temporary enemy vessels or sea-creature encounters near the active Infinite Voyage waypoint when a `naval_bounty` or `monster_contract` is accepted, instead of relying solely on ambient fleet/boss spawns.
 4. **V25 × V10 World Event Trigger Hook:** Extend `detectWorldSimulationTrigger()` in `src/game/infiniteVoyageDirector.ts` to also inspect `progression.livingWorld.activeEvents` and `activeFestivalId`.
