@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: legends-of-the-deep
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: RELEASE_CHANNEL
+        value: closed_community_playtest
+      - key: SESSION_SECRET
+        generateValue: true
