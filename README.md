@@ -45,6 +45,21 @@ npm run build
 npm start
 ```
 
+## Continuous Integration (GitHub Actions)
+
+The CI workflow in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs on `push` and `pull_request` to `main`/`master` (and manually via `workflow_dispatch`) using Node.js 22 on `ubuntu-latest`:
+
+1. `npm ci` (deterministic install from `package-lock.json`)
+2. `npm run lint` (`tsc --noEmit`)
+3. `npm test` (unit and backend integration test suites via `tsx --test`)
+4. `npm run build` (production Vite client bundle to `dist/`)
+
+### CI Scope & Limitations
+- **No live browser / WebGL E2E in CI:** Headless browser rendering and WebGL playtest checks are not executed in the GitHub Actions workflow.
+- **No deployment step:** The workflow validates build and test readiness only; server deployment and database provisioning remain separate operational steps.
+- **Dual lockfiles:** `package-lock.json` (used by `npm ci` in CI) and `bun.lock` (for Bun users) are both tracked—update both if dependencies change.
+- **Local workspace git status:** If working from an exported workspace without `.git`, initialize git and push to GitHub to trigger remote workflow runs.
+
 ## Environment Configuration
 
 Copy `.env.example` to `.env` for local overrides (never commit `.env`):
