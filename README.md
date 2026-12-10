@@ -1,6 +1,6 @@
 # Legends of the Deep
 
-**Milestone Status:** Frozen at **V25 — The Infinite Voyage (`1.25.0-playtest`)** · Closed Playtest Release Channel.
+**Milestone Status:** Frozen at **V25 — The Infinite Voyage (`1.25.0-playtest`)** · Closed Playtest Release  Channel.
 
 **Legends of the Deep** is a browser-based 3D pirate adventure and open-ocean exploration game built with **React 19**, **TypeScript**, **Three.js**, **Tailwind CSS v4**, **Vite 8**, **Express**, and **WebSocket (`ws`)**.
 
